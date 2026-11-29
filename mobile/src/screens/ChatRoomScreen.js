@@ -14,19 +14,22 @@ import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
+  Image,
   FlatList,
   StyleSheet,
   KeyboardAvoidingView,
   Platform,
   Pressable,
   Alert,
+  Linking,
 } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import MessageBubble from '../components/MessageBubble';
 import MessageInput from '../components/MessageInput';
 import LoadingIndicator from '../components/LoadingIndicator';
 import colors from '../styles/colors';
-import { fetchMessages } from '../services/api';
-import { getDraft, saveDraft, clearDraft } from '../storage/storage';
+import { fetchMessages, sendMessage as sendMessageApi } from '../services/api';
+import { getDraft, saveDraft, clearDraft, getUserSession } from '../storage/storage';
 import { getSocket } from '../services/socket';
 
 // The ID of the demo logged-in user (will come from session in Phase 8)
@@ -38,21 +41,28 @@ export default function ChatRoomScreen({ route, navigation }) {
 
   const [messages, setMessages] = useState([]);
   const [inputText, setInputText] = useState('');
+  const [selectedImageUri, setSelectedImageUri] = useState(null);
+  const [currentUserId, setCurrentUserId] = useState(CURRENT_USER_ID);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
   const [isSending, setIsSending] = useState(false);
+  const [socketConnected, setSocketConnected] = useState(false);
 
   // Used to scroll to the bottom when new messages arrive
   const flatListRef = useRef(null);
+  // Keep latest draft text in a ref so cleanup saves the up-to-date text
+  const inputTextRef = useRef('');
 
-  // Load messages and restore draft on screen mount
+  // Load user session, messages, and restore draft on screen mount
   useEffect(() => {
+    loadUser();
     loadMessages();
     restoreDraft();
 
     // Join the socket room for this chat (Phase 7)
     const socket = getSocket();
     if (socket) {
+      setSocketConnected(socket.connected);
       socket.emit('joinRoom', chatId);
 
       // Listen for incoming messages from other users
@@ -63,23 +73,52 @@ export default function ChatRoomScreen({ route, navigation }) {
 
       // Listen for send errors from the server
       socket.on('messageError', handleMessageError);
+
+      // Handle connection status changes and re-sync on reconnect
+      socket.on('connect', handleSocketConnect);
+      socket.on('disconnect', handleSocketDisconnect);
     }
 
     // Cleanup when leaving the screen
     return () => {
-      saveDraftOnLeave();
+      saveDraft(chatId, inputTextRef.current);
 
       if (socket) {
         socket.emit('leaveRoom', chatId);
         socket.off('newMessage', handleIncomingMessage);
         socket.off('messageAck', handleMessageAck);
         socket.off('messageError', handleMessageError);
+        socket.off('connect', handleSocketConnect);
+        socket.off('disconnect', handleSocketDisconnect);
       }
     };
   }, [chatId]);
 
-  async function loadMessages() {
-    setIsLoading(true);
+  async function loadUser() {
+    const user = await getUserSession();
+    if (user && user.id) {
+      setCurrentUserId(user.id);
+    }
+  }
+
+  function handleSocketConnect() {
+    setSocketConnected(true);
+    const socket = getSocket();
+    if (socket) {
+      socket.emit('joinRoom', chatId);
+    }
+    // Re-sync messages from REST API so no messages were missed while offline
+    loadMessages(false);
+  }
+
+  function handleSocketDisconnect() {
+    setSocketConnected(false);
+  }
+
+  async function loadMessages(showSpinner = true) {
+    if (showSpinner) {
+      setIsLoading(true);
+    }
     setError('');
     try {
       const result = await fetchMessages(chatId);
@@ -92,7 +131,9 @@ export default function ChatRoomScreen({ route, navigation }) {
       console.error('[ChatRoom] Load error:', err);
       setError('Cannot connect to the server.');
     } finally {
-      setIsLoading(false);
+      if (showSpinner) {
+        setIsLoading(false);
+      }
     }
   }
 
@@ -100,40 +141,41 @@ export default function ChatRoomScreen({ route, navigation }) {
     const draft = await getDraft(chatId);
     if (draft) {
       setInputText(draft);
+      inputTextRef.current = draft;
     }
-  }
-
-  async function saveDraftOnLeave() {
-    // Save whatever the user typed (even if unsent) as a draft
-    await saveDraft(chatId, inputText);
   }
 
   // Called when input text changes — also saves draft in real time
   function handleInputChange(text) {
     setInputText(text);
-    // Save draft after a short pause (avoid too many writes)
+    inputTextRef.current = text;
     saveDraft(chatId, text);
   }
 
   // ---- SEND MESSAGE ----
   async function handleSend() {
     const text = inputText.trim();
-    if (!text) return;
+    const imageUri = selectedImageUri;
+    if (!text && !imageUri) return;
 
     // Create a temporary message with status 'sending'
     // This appears instantly in the UI
     const tempId = 'temp_' + Date.now();
+    const displayText = text || (imageUri ? 'Sent an image attachment' : '');
     const tempMessage = {
       id: tempId,
       chatId,
-      senderId: CURRENT_USER_ID,
-      text,
+      senderId: currentUserId,
+      text: displayText,
+      imageUri: imageUri || null,
       timestamp: new Date().toISOString(),
       status: 'sending',
     };
 
-    // Clear input and add message optimistically
+    // Clear input, selected image, and draft, then add message optimistically
     setInputText('');
+    inputTextRef.current = '';
+    setSelectedImageUri(null);
     clearDraft(chatId);
     setMessages((prev) => [...prev, tempMessage]);
     setIsSending(true);
@@ -141,13 +183,13 @@ export default function ChatRoomScreen({ route, navigation }) {
     // Scroll to the bottom to show the new message
     scrollToBottom();
 
-    // Send via Socket.IO (Phase 7 connects this)
+    // Send via Socket.IO if connected
     const socket = getSocket();
     if (socket && socket.connected) {
       socket.emit('sendMessage', {
         chatId,
-        senderId: CURRENT_USER_ID,
-        text,
+        senderId: currentUserId,
+        text: displayText,
         timestamp: tempMessage.timestamp,
         tempId,
       });
@@ -155,14 +197,15 @@ export default function ChatRoomScreen({ route, navigation }) {
     } else {
       // Fallback: use REST API if socket is not connected
       try {
-        const { sendMessage } = await import('../services/api');
-        const result = await sendMessage(chatId, CURRENT_USER_ID, text);
+        const result = await sendMessageApi(chatId, currentUserId, displayText);
 
         if (result.success) {
-          // Replace the temp message with the confirmed one from the server
+          // Keep local imageUri if any, and mark as sent
           setMessages((prev) =>
             prev.map((msg) =>
-              msg.id === tempId ? { ...result.message, status: 'sent' } : msg
+              msg.id === tempId
+                ? { ...result.message, imageUri: tempMessage.imageUri, status: 'sent' }
+                : msg
             )
           );
         } else {
@@ -188,9 +231,13 @@ export default function ChatRoomScreen({ route, navigation }) {
 
   // ---- RETRY FAILED MESSAGE ----
   function handleRetry(failedMessage) {
-    // Remove the failed message, then re-add its text to the input
+    // Remove the failed message, then re-add its text/image to the input
     setMessages((prev) => prev.filter((m) => m.id !== failedMessage.id));
-    setInputText(failedMessage.text);
+    setInputText(failedMessage.text || '');
+    inputTextRef.current = failedMessage.text || '';
+    if (failedMessage.imageUri) {
+      setSelectedImageUri(failedMessage.imageUri);
+    }
   }
 
   // ---- SOCKET HANDLERS ----
@@ -206,11 +253,13 @@ export default function ChatRoomScreen({ route, navigation }) {
     scrollToBottom();
   }
 
-  // Server confirmed our sent message
+  // Server confirmed our sent message (preserve local imageUri if attached)
   function handleMessageAck({ tempId, message }) {
     setMessages((prev) =>
       prev.map((msg) =>
-        msg.id === tempId ? { ...message, status: 'sent' } : msg
+        msg.id === tempId
+          ? { ...message, imageUri: msg.imageUri || null, status: 'sent' }
+          : msg
       )
     );
     setIsSending(false);
@@ -230,7 +279,7 @@ export default function ChatRoomScreen({ route, navigation }) {
 
   // Show a failed message action on long press
   function handleMessageLongPress(msg) {
-    if (msg.status === 'failed' && msg.senderId === CURRENT_USER_ID) {
+    if (msg.status === 'failed' && msg.senderId === currentUserId) {
       Alert.alert('Message Failed', 'What would you like to do?', [
         { text: 'Retry', onPress: () => handleRetry(msg) },
         { text: 'Delete', onPress: () => setMessages((prev) => prev.filter((m) => m.id !== msg.id)) },
@@ -239,10 +288,60 @@ export default function ChatRoomScreen({ route, navigation }) {
     }
   }
 
-  // ---- Image Attachment (Phase 9) ----
-  function handleAttachImage() {
-    // Will be implemented in Phase 9
-    Alert.alert('Gallery', 'Image picker coming in Phase 9!');
+  // ---- Image Attachment (Expo Image Picker) ----
+  async function handleAttachImage() {
+    try {
+      // 1. Check current permission status first
+      const existingPermission = await ImagePicker.getMediaLibraryPermissionsAsync();
+      let finalStatus = existingPermission.status;
+
+      // 2. Request permission if not already granted
+      if (finalStatus !== 'granted') {
+        const requested = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        finalStatus = requested.status;
+      }
+
+      // 3. Handle denied or revoked permission gracefully
+      if (finalStatus !== 'granted') {
+        Alert.alert(
+          'Gallery Permission Required',
+          'LoopIn needs access to your photo library to preview image attachments. You can enable it in your device settings.',
+          [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Open Settings', onPress: () => Linking.openSettings() },
+          ]
+        );
+        return;
+      }
+
+      // 4. Launch the device gallery
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        quality: 0.7,
+      });
+
+      // 5. Handle user cancellation
+      if (result.canceled) {
+        return;
+      }
+
+      // 6. Handle missing image asset
+      if (!result.assets || result.assets.length === 0 || !result.assets[0].uri) {
+        Alert.alert('No Image Selected', 'Please select a valid image from your gallery.');
+        return;
+      }
+
+      // 7. Store selected URI for preview before sending
+      setSelectedImageUri(result.assets[0].uri);
+    } catch (err) {
+      console.error('[ChatRoom] Image picker error:', err);
+      Alert.alert('Image Error', 'Could not open the photo gallery. Please try again.');
+    }
+  }
+
+  function handleCancelImage() {
+    setSelectedImageUri(null);
   }
 
   if (isLoading) {
@@ -267,10 +366,12 @@ export default function ChatRoomScreen({ route, navigation }) {
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
     >
-      {/* Online indicator banner */}
-      <View style={styles.statusBar}>
-        <View style={styles.onlineDot} />
-        <Text style={styles.statusText}>Online</Text>
+      {/* Socket connection status banner */}
+      <View style={[styles.statusBar, !socketConnected && styles.statusBarOffline]}>
+        <View style={[styles.onlineDot, !socketConnected && styles.offlineDot]} />
+        <Text style={[styles.statusText, !socketConnected && styles.statusTextOffline]}>
+          {socketConnected ? 'Real-time connected' : 'Offline — using REST fallback'}
+        </Text>
       </View>
 
       {/* Message List */}
@@ -280,9 +381,9 @@ export default function ChatRoomScreen({ route, navigation }) {
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => (
           <Pressable onLongPress={() => handleMessageLongPress(item)}>
-            <MessageBubble message={item} currentUserId={CURRENT_USER_ID} />
+            <MessageBubble message={item} currentUserId={currentUserId} />
             {/* Show a Retry button below failed messages */}
-            {item.status === 'failed' && item.senderId === CURRENT_USER_ID && (
+            {item.status === 'failed' && item.senderId === currentUserId && (
               <Pressable
                 style={styles.retryInlineButton}
                 onPress={() => handleRetry(item)}
@@ -305,6 +406,23 @@ export default function ChatRoomScreen({ route, navigation }) {
         }
       />
 
+      {/* Image Preview Bar — shown after picking an image from gallery */}
+      {selectedImageUri ? (
+        <View style={styles.previewBar}>
+          <Image source={{ uri: selectedImageUri }} style={styles.previewThumbnail} />
+          <View style={styles.previewInfo}>
+            <Text style={styles.previewTitle}>Image Ready to Send</Text>
+            <Text style={styles.previewSubtitle}>Local attachment preview</Text>
+          </View>
+          <Pressable style={styles.cancelPreviewBtn} onPress={handleCancelImage}>
+            <Text style={styles.cancelPreviewText}>Cancel</Text>
+          </Pressable>
+          <Pressable style={styles.sendPreviewBtn} onPress={handleSend}>
+            <Text style={styles.sendPreviewText}>Send</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       {/* Message Input */}
       <MessageInput
         value={inputText}
@@ -312,6 +430,7 @@ export default function ChatRoomScreen({ route, navigation }) {
         onSend={handleSend}
         onAttachImage={handleAttachImage}
         isSending={isSending}
+        hasAttachment={Boolean(selectedImageUri)}
       />
     </KeyboardAvoidingView>
   );
@@ -333,6 +452,10 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: '#C8E6C9',
   },
+  statusBarOffline: {
+    backgroundColor: '#FFF3E0',
+    borderBottomColor: '#FFE0B2',
+  },
   onlineDot: {
     width: 8,
     height: 8,
@@ -340,10 +463,67 @@ const styles = StyleSheet.create({
     backgroundColor: colors.online,
     marginRight: 6,
   },
+  offlineDot: {
+    backgroundColor: colors.warning,
+  },
   statusText: {
     fontSize: 12,
     color: '#2E7D32',
     fontWeight: '500',
+  },
+  statusTextOffline: {
+    color: '#E65100',
+  },
+
+  // Image preview bar above MessageInput
+  previewBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    backgroundColor: '#EEF2FF',
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  previewThumbnail: {
+    width: 48,
+    height: 48,
+    borderRadius: 8,
+    backgroundColor: '#E0E0E0',
+    marginRight: 10,
+  },
+  previewInfo: {
+    flex: 1,
+  },
+  previewTitle: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textDark,
+  },
+  previewSubtitle: {
+    fontSize: 11,
+    color: colors.textGray,
+  },
+  cancelPreviewBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    marginRight: 6,
+  },
+  cancelPreviewText: {
+    fontSize: 13,
+    color: colors.error,
+    fontWeight: '600',
+  },
+  sendPreviewBtn: {
+    backgroundColor: colors.primaryLight,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+  },
+  sendPreviewText: {
+    fontSize: 13,
+    color: colors.white,
+    fontWeight: 'bold',
   },
 
   messageList: {
