@@ -238,6 +238,21 @@ npx expo start
 - **Local Notifications Only**: Incoming notifications rely on the Socket.IO client receiving an event while the app process is active or recently backgrounded; fully killed-app push delivery requires FCM/APNs with an Expo development build.
 - **Demo Authentication**: Login checks a hardcoded list of demo student accounts without password hashing or JWT tokens, strictly for educational demonstration.
 
+## Backend Validation
+
+- REST and Socket.IO message creation require the sender to participate in the conversation.
+- New messages require text or an allowed image attachment.
+- Reused `clientId` values return the existing message instead of storing duplicates.
+- Gallery uploads accept only JPEG, PNG, and WebP data and enforce a 5 MB size limit.
+- Invalid base64 image data and unsupported MIME types are rejected before a file is written.
+
+## Socket and Retry Reliability
+
+- Chat room joins are queued and emitted after the Socket.IO connection succeeds or reconnects.
+- Outgoing bubbles appear optimistically as `Sending...` and change to `Sent` only after acknowledgement or REST success.
+- Failed message retries reuse the original `clientId`.
+- When an image upload succeeds before message delivery fails, `/uploads/<filename>` is retained on the failed bubble so retry does not upload the image again.
+
 ---
 
 ## Screenshots

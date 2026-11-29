@@ -147,3 +147,13 @@ In `AppNavigator.js`:
 | `deliverMessage` | `mobile/src/screens/ChatRoomScreen.js` | Uploads optional image, sends via Socket.IO/REST, handles `Sending`/`Sent`/`Failed` |
 | `handlePickImage` | `mobile/src/screens/ChatRoomScreen.js` | Requests gallery permission and sets image preview |
 | `handleChatUpdated` | `mobile/src/navigation/AppNavigator.js` | Schedules a local notification if incoming message is not for the active foreground chat |
+
+---
+
+## 11. Reliability and Validation Details
+
+- `joinChatRoom()` keeps chat IDs in a small pending set until the Socket.IO client connects. This prevents a room join from being lost when the room opens while the socket is still reconnecting.
+- `createAndStoreMessage()` checks that `chatId`, `senderId`, text/image content, and conversation membership are valid before storing a message. The same helper is used by REST and Socket.IO sending.
+- `clientId` acts as a simple retry identifier. Reusing it returns the existing message instead of creating a duplicate.
+- After image upload succeeds, `ChatRoomScreen` stores the returned `/uploads/...` path on the local failed message item. A retry sends that server path instead of uploading the local file again.
+- Upload requests validate MIME type, base64 format, and a 5 MB server-side byte limit.
