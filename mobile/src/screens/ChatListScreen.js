@@ -15,19 +15,46 @@ import LoadingIndicator from '../components/LoadingIndicator';
 import colors from '../styles/colors';
 import { fetchChats } from '../services/api';
 import { saveLastChat } from '../storage/storage';
+import { requestNotificationPermissions } from '../services/notifications';
+import { getSocket } from '../services/socket';
 
 export default function ChatListScreen({ navigation, route }) {
   const [chats, setChats] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
 
-  // Load conversations when the screen appears
+  // Load conversations, request notification permission, and listen for updates
   useEffect(() => {
     loadChats();
-  }, []);
+    requestNotificationPermissions();
 
-  async function loadChats() {
-    setIsLoading(true);
+    const socket = getSocket();
+    function handleIncomingAlert() {
+      // Refresh chat list when a new message arrives in any conversation
+      loadChats(false);
+    }
+
+    if (socket) {
+      socket.on('incomingMessageAlert', handleIncomingAlert);
+    }
+
+    // Refresh when user navigates back to ChatList
+    const unsubscribeFocus = navigation.addListener('focus', () => {
+      loadChats(false);
+    });
+
+    return () => {
+      unsubscribeFocus();
+      if (socket) {
+        socket.off('incomingMessageAlert', handleIncomingAlert);
+      }
+    };
+  }, [navigation]);
+
+  async function loadChats(showSpinner = true) {
+    if (showSpinner) {
+      setIsLoading(true);
+    }
     setError('');
 
     try {
@@ -44,7 +71,9 @@ export default function ChatListScreen({ navigation, route }) {
       console.error('[ChatList] Error:', err);
       setError('Cannot connect to the server. Make sure the backend is running.');
     } finally {
-      setIsLoading(false);
+      if (showSpinner) {
+        setIsLoading(false);
+      }
     }
   }
 
