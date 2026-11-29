@@ -106,6 +106,16 @@ io.on('connection', (socket) => {
     // (the sender already added the message locally, so we skip them)
     socket.to(chatId).emit('newMessage', newMessage);
 
+    // Also notify other connected clients who may be on ChatList or another chat
+    // so they can update their list or trigger a local notification
+    socket.broadcast.emit('incomingMessageAlert', {
+      chatId,
+      senderId,
+      senderName: conv ? conv.userName : 'Classmate',
+      text: newMessage.text,
+      timestamp: newMessage.timestamp,
+    });
+
     console.log(`[Socket] Message in ${chatId} from ${senderId}: ${text.substring(0, 30)}`);
   });
 
