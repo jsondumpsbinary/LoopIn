@@ -1,7 +1,8 @@
 // LoginScreen.js
-// This is the first screen the user sees.
-// It shows the LoopIn branding, email and password inputs,
-// and a login button. It uses useState to manage what the user types.
+// First screen the user sees.
+// Connects to the Express backend via POST /api/login.
+// On success, saves the session using AsyncStorage and navigates to ChatList.
+// On app restart, the session is checked in AppNavigator — user skips this screen.
 
 import React, { useState } from 'react';
 import {
@@ -16,17 +17,15 @@ import {
   ScrollView,
 } from 'react-native';
 import colors from '../styles/colors';
+import { loginUser } from '../services/api';
+import { saveUserSession } from '../storage/storage';
 
 export default function LoginScreen({ navigation }) {
-  // State for the two input fields
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-
-  // State for showing a loading spinner and error messages
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
 
-  // Basic input validation before hitting the API
   function validateInputs() {
     if (!email.trim()) {
       setErrorMessage('Please enter your email.');
@@ -40,36 +39,46 @@ export default function LoginScreen({ navigation }) {
       setErrorMessage('Please enter your password.');
       return false;
     }
-    if (password.length < 6) {
-      setErrorMessage('Password must be at least 6 characters.');
-      return false;
-    }
     return true;
   }
 
-  // Called when the Login button is pressed
-  function handleLogin() {
-    // Clear any previous error
+  async function handleLogin() {
     setErrorMessage('');
 
     if (!validateInputs()) {
       return;
     }
 
-    // Show spinner while we wait for the server
     setIsLoading(true);
 
-    // We will connect this to the real API in Phase 5.
-    // For now, simulate a 1-second delay and then navigate.
-    setTimeout(() => {
+    try {
+      // Call the Express backend using fetch()
+      const result = await loginUser(email.trim(), password);
+
+      if (result.success) {
+        // Save the user's info locally so the session survives an app restart
+        await saveUserSession(result.user);
+
+        // Navigate to the chat list, replacing the login screen in the stack
+        // (so back button doesn't go back to login)
+        navigation.replace('ChatList', { user: result.user });
+      } else {
+        // Show the error message from the server
+        setErrorMessage(result.message || 'Login failed. Please try again.');
+      }
+    } catch (error) {
+      // This catches network errors (server offline, no Wi-Fi, etc.)
+      console.error('[Login] Error:', error);
+      setErrorMessage(
+        'Cannot connect to the server. Make sure the backend is running and the IP address in api.js is correct.'
+      );
+    } finally {
+      // Always stop the loading spinner, whether success or failure
       setIsLoading(false);
-      // Placeholder — will be replaced with real fetch() call
-      setErrorMessage('Backend not connected yet. Coming in Phase 5!');
-    }, 1000);
+    }
   }
 
   return (
-    // KeyboardAvoidingView moves the content up when the keyboard opens
     <KeyboardAvoidingView
       style={styles.container}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -78,9 +87,8 @@ export default function LoginScreen({ navigation }) {
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
       >
-        {/* ---- Branding Section ---- */}
+        {/* Branding */}
         <View style={styles.brandContainer}>
-          {/* Simple text-based logo */}
           <View style={styles.logoBox}>
             <Text style={styles.logoText}>L</Text>
           </View>
@@ -88,12 +96,11 @@ export default function LoginScreen({ navigation }) {
           <Text style={styles.tagline}>Stay in the loop with your classmates</Text>
         </View>
 
-        {/* ---- Login Form ---- */}
+        {/* Form */}
         <View style={styles.formContainer}>
           <Text style={styles.formTitle}>Welcome Back</Text>
           <Text style={styles.formSubtitle}>Sign in to continue</Text>
 
-          {/* Email Input */}
           <View style={styles.inputWrapper}>
             <Text style={styles.inputLabel}>Email</Text>
             <TextInput
@@ -101,17 +108,13 @@ export default function LoginScreen({ navigation }) {
               placeholder="student@loopin.com"
               placeholderTextColor={colors.textSubtle}
               value={email}
-              onChangeText={(text) => {
-                setEmail(text);
-                setErrorMessage(''); // clear error when user types
-              }}
+              onChangeText={(text) => { setEmail(text); setErrorMessage(''); }}
               keyboardType="email-address"
               autoCapitalize="none"
               autoCorrect={false}
             />
           </View>
 
-          {/* Password Input */}
           <View style={styles.inputWrapper}>
             <Text style={styles.inputLabel}>Password</Text>
             <TextInput
@@ -119,22 +122,17 @@ export default function LoginScreen({ navigation }) {
               placeholder="Your password"
               placeholderTextColor={colors.textSubtle}
               value={password}
-              onChangeText={(text) => {
-                setPassword(text);
-                setErrorMessage(''); // clear error when user types
-              }}
+              onChangeText={(text) => { setPassword(text); setErrorMessage(''); }}
               secureTextEntry={true}
             />
           </View>
 
-          {/* Error Message — only shown when errorMessage is not empty */}
           {errorMessage ? (
             <View style={styles.errorBox}>
               <Text style={styles.errorText}>{errorMessage}</Text>
             </View>
           ) : null}
 
-          {/* Login Button */}
           <Pressable
             style={({ pressed }) => [
               styles.loginButton,
@@ -151,7 +149,6 @@ export default function LoginScreen({ navigation }) {
             )}
           </Pressable>
 
-          {/* Demo credentials hint */}
           <View style={styles.hintBox}>
             <Text style={styles.hintTitle}>Demo Credentials</Text>
             <Text style={styles.hintText}>Email: student@loopin.com</Text>
@@ -168,15 +165,12 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.primary,
   },
-
   scrollContent: {
     flexGrow: 1,
     justifyContent: 'center',
     paddingHorizontal: 24,
     paddingVertical: 40,
   },
-
-  // Branding
   brandContainer: {
     alignItems: 'center',
     marginBottom: 40,
@@ -207,8 +201,6 @@ const styles = StyleSheet.create({
     marginTop: 6,
     textAlign: 'center',
   },
-
-  // Form card
   formContainer: {
     backgroundColor: colors.white,
     borderRadius: 20,
@@ -230,8 +222,6 @@ const styles = StyleSheet.create({
     color: colors.textGray,
     marginBottom: 24,
   },
-
-  // Input fields
   inputWrapper: {
     marginBottom: 16,
   },
@@ -251,8 +241,6 @@ const styles = StyleSheet.create({
     color: colors.textDark,
     backgroundColor: colors.inputBackground,
   },
-
-  // Error box
   errorBox: {
     backgroundColor: '#FFEBEE',
     borderRadius: 8,
@@ -265,8 +253,6 @@ const styles = StyleSheet.create({
     color: colors.error,
     fontSize: 13,
   },
-
-  // Login button
   loginButton: {
     backgroundColor: colors.primaryLight,
     borderRadius: 12,
@@ -286,8 +272,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: 'bold',
   },
-
-  // Demo hint box
   hintBox: {
     marginTop: 20,
     backgroundColor: '#E8EAF6',
