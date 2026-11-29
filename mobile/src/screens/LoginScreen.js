@@ -19,6 +19,7 @@ import {
 import colors from '../styles/colors';
 import { loginUser } from '../services/api';
 import { saveUserSession } from '../storage/storage';
+import { connectSocket } from '../services/socket';
 
 export default function LoginScreen({ navigation }) {
   const [email, setEmail] = useState('');
@@ -58,6 +59,9 @@ export default function LoginScreen({ navigation }) {
       if (result.success) {
         // Save the user's info locally so the session survives an app restart
         await saveUserSession(result.user);
+
+        // Ensure Socket.IO is connected (especially after a previous logout)
+        connectSocket();
 
         // Navigate to the chat list, replacing the login screen in the stack
         // (so back button doesn't go back to login)
