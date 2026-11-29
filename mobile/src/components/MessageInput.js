@@ -13,9 +13,10 @@ export default function MessageInput({
   onSend,
   onAttachImage,
   isSending,
+  hasAttachment,
 }) {
-  // Prevent sending an empty message
-  const canSend = value.trim().length > 0 && !isSending;
+  // Prevent sending an empty message unless an image is attached
+  const canSend = (value.trim().length > 0 || hasAttachment) && !isSending;
 
   return (
     <View style={styles.container}>
