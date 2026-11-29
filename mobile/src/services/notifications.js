@@ -6,11 +6,11 @@
 // (APNs / FCM via Expo Push Service) require a development build and
 // device push tokens, which is beyond Expo Go's local demo scope.
 
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import { getNotificationsEnabled } from '../storage/storage';
+import { getNotificationPreference } from '../storage/storage';
 
-// Configure how notifications behave when the app is in the foreground
+// Configure how notifications behave when the app is in the foreground.
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowBanner: true,
@@ -20,89 +20,97 @@ Notifications.setNotificationHandler({
   }),
 });
 
-// Track which chat the user currently has open in the foreground
+// Track which chat the user currently has open.
 let activeChatId = null;
 
-function setActiveChatId(chatId) {
-  activeChatId = chatId;
+export function setActiveChatId(chatId) {
+  activeChatId = chatId || null;
 }
 
-function getActiveChatId() {
+export function getActiveChatId() {
   return activeChatId;
 }
 
-// Request notification permissions from the user
-async function requestNotificationPermissions() {
+// Create the Android notification channel required on Android 8+.
+export async function setupNotificationChannel() {
+  if (Platform.OS !== 'android') return;
+
   try {
-    // On Android 8+, we need a notification channel
-    if (Platform.OS === 'android') {
-      await Notifications.setNotificationChannelAsync('messages', {
-        name: 'Messages',
-        importance: Notifications.AndroidImportance.HIGH,
-      });
-    }
-
-    const { status: existingStatus } = await Notifications.getPermissionsAsync();
-    let finalStatus = existingStatus;
-
-    if (existingStatus !== 'granted') {
-      const { status } = await Notifications.requestPermissionsAsync();
-      finalStatus = status;
-    }
-
-    if (finalStatus !== 'granted') {
-      console.log('[Notifications] Permission denied by user');
-      return false;
-    }
-
-    console.log('[Notifications] Permission granted');
-    return true;
+    await Notifications.setNotificationChannelAsync('messages', {
+      name: 'Student Messages',
+      importance: Notifications.AndroidImportance.HIGH,
+    });
   } catch (error) {
-    console.error('[Notifications] Permission error:', error);
+    console.warn('[Notifications] Channel setup failed:', error);
+  }
+}
+
+// Request notification permissions if not already granted.
+export async function requestNotificationPermissions() {
+  try {
+    await setupNotificationChannel();
+
+    const current = await Notifications.getPermissionsAsync();
+    if (current.granted) {
+      return true;
+    }
+
+    if (current.canAskAgain) {
+      const requested = await Notifications.requestPermissionsAsync();
+      return Boolean(requested.granted);
+    }
+
+    return false;
+  } catch (error) {
+    console.warn('[Notifications] Permission check failed:', error);
     return false;
   }
 }
 
-// Schedule a local notification for an incoming message
-async function scheduleMessageNotification({ chatId, senderName, text }) {
+// Schedule a local notification for an incoming message.
+export async function scheduleMessageNotification({
+  chatId,
+  senderName,
+  text,
+}) {
   try {
-    // 1. Avoid redundant notification if the user is already viewing this chat
-    if (activeChatId === chatId) {
+    // 1. Avoid redundant alert only if viewing this chat in the foreground.
+    if (AppState.currentState === 'active' && activeChatId === chatId) {
       return;
     }
 
-    // 2. Check if the user disabled notifications in Settings
-    const enabled = await getNotificationsEnabled();
+    // 2. Respect the user's Settings toggle stored in AsyncStorage.
+    const enabled = await getNotificationPreference();
     if (!enabled) {
       return;
     }
 
-    // 3. Check permission before scheduling
-    const { status } = await Notifications.getPermissionsAsync();
-    if (status !== 'granted') {
+    // 3. Check OS notification permission before scheduling.
+    const { granted } = await Notifications.getPermissionsAsync();
+    if (!granted) {
       return;
     }
 
-    // 4. Truncate long message previews
-    const preview =
-      text && text.length > 60 ? text.substring(0, 57) + '...' : text || 'New message';
+    // 4. Truncate long previews cleanly.
+    const cleanText = typeof text === 'string' ? text.trim() : '';
+    const preview = cleanText
+      ? cleanText.length > 100
+        ? `${cleanText.slice(0, 97)}...`
+        : cleanText
+      : 'Sent a photo attachment';
 
     await Notifications.scheduleNotificationAsync({
       content: {
         title: senderName || 'New Message',
         body: preview,
-        data: { chatId, userName: senderName || 'Chat' },
+        data: {
+          chatId,
+          userName: senderName || 'Student',
+        },
       },
-      trigger: null, // Show immediately
+      trigger: Platform.OS === 'android' ? { channelId: 'messages' } : null,
     });
   } catch (error) {
-    console.error('[Notifications] Failed to schedule notification:', error);
+    console.warn('[Notifications] Failed to schedule notification:', error);
   }
 }
-
-export {
-  setActiveChatId,
-  getActiveChatId,
-  requestNotificationPermissions,
-  scheduleMessageNotification,
-};

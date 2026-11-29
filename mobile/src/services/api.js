@@ -1,30 +1,28 @@
-import Constants from 'expo-constants';
-import { Platform } from 'react-native';
-
-const BACKEND_PORT = 3001;
-const REQUEST_TIMEOUT_MS = 8000;
+const REQUEST_TIMEOUT_MS = 30000; // 30s so Render free-tier cold starts do not time out
 
 let customServerUrl = '';
 
-function getConfiguredServerUrl() {
-  const configuredUrl = process.env.EXPO_PUBLIC_API_URL;
-  return typeof configuredUrl === 'string'
-    ? configuredUrl.trim().replace(/\/+$/, '')
+function normalizeServerUrl(url) {
+  return typeof url === 'string'
+    ? url.trim().replace(/\/+$/, '').replace(/\/api$/i, '')
     : '';
 }
 
-// Use the public build-time backend URL first. Development can fall back to the
-// Expo host or local emulator; production builds require a configured URL.
+function getConfiguredServerUrl() {
+  return normalizeServerUrl(process.env.EXPO_PUBLIC_API_URL);
+}
+
+// Use EXPO_PUBLIC_API_URL when set (e.g. EAS Preview), otherwise default to Render.
 export function getDefaultServerUrl() {
-  return 'https://loopin-1a12.onrender.com/';
+  return getConfiguredServerUrl() || 'https://loopin-1a12.onrender.com';
 }
 
 export function setCustomServerUrl(url) {
-  customServerUrl = typeof url === 'string' ? url.trim().replace(/\/+$/, '') : '';
+  customServerUrl = normalizeServerUrl(url);
 }
 
 export function getServerUrl() {
-  return customServerUrl || getDefaultServerUrl();
+  return normalizeServerUrl(customServerUrl || getDefaultServerUrl());
 }
 
 export function resolveImageUrl(imagePath) {
@@ -67,7 +65,8 @@ async function requestJson(endpoint, options = {}) {
 
     if (!response.ok) {
       const errorMessage =
-        (data && data.message) || `Server error (${response.status}). Please try again.`;
+        (data && data.message) ||
+        `Server error (${response.status}) from ${baseUrl}${endpoint}. Check your backend URL.`;
       throw new Error(errorMessage);
     }
 

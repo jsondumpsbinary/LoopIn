@@ -31,7 +31,7 @@ export function connectSocket() {
     reconnection: true,
     reconnectionAttempts: Infinity,
     reconnectionDelay: 1500,
-    timeout: 8000,
+    timeout: 25000,
   });
 
   socket.on('connect', () => {

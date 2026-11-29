@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AppState, Platform } from 'react-native';
+import { AppState } from 'react-native';
 import {
   NavigationContainer,
   createNavigationContainerRef,
@@ -13,6 +13,12 @@ import ChatRoomScreen from '../screens/ChatRoomScreen';
 import LoginScreen from '../screens/LoginScreen';
 import SettingsScreen from '../screens/SettingsScreen';
 import { setCustomServerUrl } from '../services/api';
+import {
+  requestNotificationPermissions,
+  scheduleMessageNotification,
+  setActiveChatId,
+  setupNotificationChannel,
+} from '../services/notifications';
 import { connectSocket, disconnectSocket } from '../services/socket';
 import {
   clearUserSession,
@@ -21,16 +27,6 @@ import {
   getUserSession,
 } from '../storage/storage';
 import colors from '../styles/colors';
-
-// Configure how local notifications appear when the app is in the foreground.
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowBanner: true,
-    shouldShowList: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-  }),
-});
 
 const Stack = createNativeStackNavigator();
 export const navigationRef = createNavigationContainerRef();
@@ -55,6 +51,7 @@ export default function AppNavigator() {
 
   function handleActiveChatChange(chatId) {
     activeChatIdRef.current = chatId;
+    setActiveChatId(chatId);
   }
 
   function navigateFromNotificationData(data) {
@@ -77,12 +74,7 @@ export default function AppNavigator() {
   useEffect(() => {
     async function bootstrapApp() {
       try {
-        if (Platform.OS === 'android') {
-          await Notifications.setNotificationChannelAsync('messages', {
-            name: 'Student Messages',
-            importance: Notifications.AndroidImportance.HIGH,
-          });
-        }
+        await setupNotificationChannel();
 
         const [savedServerUrl, savedUser, savedNotificationPref] =
           await Promise.all([
@@ -150,19 +142,7 @@ export default function AppNavigator() {
   // 3. Request notification permission when user logs in (only if still undetermined).
   useEffect(() => {
     if (!currentUser) return;
-
-    async function checkNotificationPermission() {
-      try {
-        const current = await Notifications.getPermissionsAsync();
-        if (!current.granted && current.canAskAgain) {
-          await Notifications.requestPermissionsAsync();
-        }
-      } catch (error) {
-        console.warn('Notification permission check failed:', error);
-      }
-    }
-
-    checkNotificationPermission();
+    requestNotificationPermissions();
   }, [currentUser]);
 
   // 4. Manage Socket.IO lifecycle & incoming message local notifications.
@@ -221,32 +201,16 @@ export default function AppNavigator() {
       }
       notifiedMessageIdsRef.current.add(incomingMsg.id);
 
-      try {
-        const perm = await Notifications.getPermissionsAsync();
-        if (!perm.granted) return;
+      const senderName =
+        incomingMsg.senderName ||
+        (payload.chat && payload.chat.participantName) ||
+        'New Message';
 
-        const senderName =
-          incomingMsg.senderName ||
-          (payload.chat && payload.chat.participantName) ||
-          'New Message';
-        const preview = incomingMsg.text
-          ? incomingMsg.text.slice(0, 100)
-          : 'Sent a photo attachment';
-
-        await Notifications.scheduleNotificationAsync({
-          content: {
-            title: senderName,
-            body: preview,
-            data: {
-              chatId: incomingMsg.chatId,
-              userName: senderName,
-            },
-          },
-          trigger: Platform.OS === 'android' ? { channelId: 'messages' } : null,
-        });
-      } catch (error) {
-        console.warn('Failed to schedule local notification:', error);
-      }
+      await scheduleMessageNotification({
+        chatId: incomingMsg.chatId,
+        senderName,
+        text: incomingMsg.text,
+      });
     }
 
     socket.on('connect', handleConnect);
@@ -299,6 +263,7 @@ export default function AppNavigator() {
     disconnectSocket();
     setSocketStatus('disconnected');
     activeChatIdRef.current = null;
+    setActiveChatId(null);
     await clearUserSession();
     setCurrentUser(null);
   }
