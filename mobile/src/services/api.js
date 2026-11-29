@@ -6,22 +6,17 @@ const REQUEST_TIMEOUT_MS = 8000;
 
 let customServerUrl = '';
 
-// Automatically picks up the Mac/PC LAN IP from Expo Go when running in dev mode.
-// Falls back to Android emulator loopback (10.0.2.2) or localhost on iOS simulator.
+function getConfiguredServerUrl() {
+  const configuredUrl = process.env.EXPO_PUBLIC_API_URL;
+  return typeof configuredUrl === 'string'
+    ? configuredUrl.trim().replace(/\/+$/, '')
+    : '';
+}
+
+// Use the public build-time backend URL first. Development can fall back to the
+// Expo host or local emulator; production builds require a configured URL.
 export function getDefaultServerUrl() {
-  const hostUri = Constants.expoConfig?.hostUri;
-  if (hostUri && typeof hostUri === 'string') {
-    const host = hostUri.split(':')[0];
-    if (host && host !== 'localhost' && host !== '127.0.0.1') {
-      return `http://${host}:${BACKEND_PORT}`;
-    }
-  }
-
-  if (Platform.OS === 'android') {
-    return `http://10.0.2.2:${BACKEND_PORT}`;
-  }
-
-  return `http://localhost:${BACKEND_PORT}`;
+  return 'https://loopin-1a12.onrender.com/';
 }
 
 export function setCustomServerUrl(url) {
@@ -37,12 +32,19 @@ export function resolveImageUrl(imagePath) {
   if (imagePath.startsWith('http://') || imagePath.startsWith('https://') || imagePath.startsWith('file://')) {
     return imagePath;
   }
-  return `${getServerUrl()}${imagePath}`;
+  const serverUrl = getServerUrl();
+  return serverUrl ? `${serverUrl}${imagePath}` : null;
 }
 
 // Central fetch helper with timeout and clear error messages for students.
 async function requestJson(endpoint, options = {}) {
   const baseUrl = getServerUrl();
+  if (!baseUrl) {
+    throw new Error(
+      'Backend URL is not configured. Set EXPO_PUBLIC_API_URL to the public backend URL or enter a server URL in LoopIn.'
+    );
+  }
+
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 

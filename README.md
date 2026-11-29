@@ -168,7 +168,17 @@ Managed cleanly in `mobile/src/storage/storage.js` using `JSON.stringify()` / `J
 - npm
 - Expo Go app installed on your Android or iOS smartphone (must be on the same Wi-Fi network as your computer)
 
-### 1. Start the Backend Server
+### 1. Configure the Backend URL
+
+The mobile app reads one backend base URL from `EXPO_PUBLIC_API_URL` for REST calls, Socket.IO, image uploads, and uploaded image display. Copy `mobile/.env.example` to `mobile/.env` and set the URL:
+
+```env
+EXPO_PUBLIC_API_URL=https://your-public-loopin-backend.example.com
+```
+
+For development only, the app can auto-detect the Expo host or use the local Android emulator address when this variable is empty. A submission APK must use a publicly reachable HTTPS backend; a developer computer's `localhost` or private Wi-Fi IP will not work on another device. The backend in this repository is an Express/Socket.IO server and must be deployed to a host that supports persistent WebSocket connections and file uploads. Keep the local `.env` file private; it is ignored by Git.
+
+### 2. Start the Backend Server (local development)
 
 ```bash
 cd server
@@ -181,7 +191,7 @@ The backend runs on port `3001` (`http://0.0.0.0:3001`). Verify it in your brows
 curl http://localhost:3001/api/health
 ```
 
-### 2. Start the Mobile Application
+### 3. Start the Mobile Application
 
 In a new terminal:
 
@@ -195,6 +205,24 @@ npx expo start
 - **If campus Wi-Fi blocks mDNS / auto-detection**: Tap **"Server: ... (Tap to change)"** on the Login screen (or open **Settings -> Backend Server URL**) and enter `http://<YOUR_COMPUTER_LOCAL_IP>:3001`.
 - **Android Emulator**: Uses `http://10.0.2.2:3001` automatically.
 - **iOS Simulator**: Uses `http://localhost:3001` automatically.
+
+### Build an installable Android APK
+
+The Android application ID is `com.jsondumpsbinary.loopin`. The EAS `preview` profile in `mobile/eas.json` creates an installable APK (not an AAB and not an Expo Go session).
+
+1. Deploy the Express/Socket.IO backend and verify its HTTPS health endpoint from a network outside the development computer.
+2. Set `EXPO_PUBLIC_API_URL` to that public HTTPS base URL in the Expo project's **Preview** environment variables. This variable is embedded in the mobile bundle and is not a password or API secret.
+3. From `mobile/`, sign in to EAS and build:
+
+   ```bash
+   npx eas-cli login
+   npx eas-cli build --platform android --profile preview
+   ```
+
+4. If prompted to link or create an EAS project, use the Expo account that owns this project. Wait for the EAS build to finish and open its build page/download URL.
+5. Download the generated `.apk` from that page and install it on the Android device (or use `adb install LoopIn.apk` with Android platform tools).
+
+For local development, create `mobile/.env` from `.env.example` and set `EXPO_PUBLIC_API_URL` to the reachable backend. The preview EAS build uses the Expo **Preview** environment; configure the variable there as well. If the backend has not been deployed, the app can still be built, but login, messaging, Socket.IO, and uploaded images will not work on an external device until it has a reachable server URL. Local notifications are on-device notifications only; remote push delivery is not implemented.
 
 ---
 

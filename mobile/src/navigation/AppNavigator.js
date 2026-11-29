@@ -175,6 +175,10 @@ export default function AppNavigator() {
 
     setSocketStatus('connecting');
     const socket = connectSocket();
+    if (!socket) {
+      setSocketStatus('disconnected');
+      return undefined;
+    }
 
     function handleConnect() {
       setSocketStatus('connected');
@@ -274,7 +278,9 @@ export default function AppNavigator() {
         currentUser
       ) {
         const socket = connectSocket();
-        if (socket.connected) {
+        if (!socket) {
+          setSocketStatus('disconnected');
+        } else if (socket.connected) {
           setSocketStatus('connected');
         } else {
           setSocketStatus('connecting');

@@ -8,6 +8,9 @@ const pendingChatRooms = new Set();
 // Creates (or returns) the Socket.IO client connection to the Express server.
 export function connectSocket() {
   const targetUrl = getServerUrl();
+  if (!targetUrl) {
+    return null;
+  }
 
   if (socket && connectedServerUrl === targetUrl) {
     if (!socket.connected) {

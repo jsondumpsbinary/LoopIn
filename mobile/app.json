@@ -6,17 +6,12 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "splash": {
-      "image": "./assets/splash-icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#1E1B4B"
-    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.loopin.studentchat"
     },
     "android": {
-      "package": "com.loopin.studentchat",
+      "package": "com.jsondumpsbinary.loopin",
       "adaptiveIcon": {
         "backgroundColor": "#1E1B4B",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -28,7 +23,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "LoopIn needs access to your photo library so you can select and preview images before sending."
+          "photosPermission": "LoopIn needs access to your photo library so you can select and preview images before sending.",
+          "microphonePermission": false
         }
       ],
       [
@@ -37,10 +33,25 @@
           "color": "#4F46E5",
           "enableRemoteNotifications": false
         }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#1E1B4B"
+        }
       ]
     ],
     "web": {
       "favicon": "./assets/favicon.png"
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "e1391318-59a4-499f-b90f-320643c598b7"
+      }
+    },
+    "owner": "parineeta_06"
   }
 }
