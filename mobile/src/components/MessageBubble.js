@@ -5,7 +5,7 @@
 // Shows message text, timestamp, and sending status.
 
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, Image, StyleSheet } from 'react-native';
 import colors from '../styles/colors';
 
 export default function MessageBubble({ message, currentUserId }) {
@@ -45,19 +45,35 @@ export default function MessageBubble({ message, currentUserId }) {
           isOutgoing ? styles.bubbleOutgoing : styles.bubbleIncoming,
         ]}
       >
-        {/* Message text — wraps to multiple lines if long */}
-        <Text
-          style={[
-            styles.messageText,
-            isOutgoing ? styles.messageTextOutgoing : styles.messageTextIncoming,
-          ]}
-        >
-          {message.text}
-        </Text>
-
         {/* Image preview — if the message has a local image URI */}
         {message.imageUri ? (
-          <Text style={styles.imageNote}>[Image attachment — local preview only]</Text>
+          <View style={styles.imageContainer}>
+            <Image
+              source={{ uri: message.imageUri }}
+              style={styles.messageImage}
+              resizeMode="cover"
+            />
+            <Text
+              style={[
+                styles.imageNote,
+                isOutgoing ? styles.imageNoteOutgoing : styles.imageNoteIncoming,
+              ]}
+            >
+              Local image preview (stored on this device)
+            </Text>
+          </View>
+        ) : null}
+
+        {/* Message text — wraps to multiple lines if long */}
+        {message.text ? (
+          <Text
+            style={[
+              styles.messageText,
+              isOutgoing ? styles.messageTextOutgoing : styles.messageTextIncoming,
+            ]}
+          >
+            {message.text}
+          </Text>
         ) : null}
 
         {/* Timestamp and status row */}
@@ -123,11 +139,25 @@ const styles = StyleSheet.create({
     color: colors.textDark,
   },
 
+  imageContainer: {
+    marginBottom: 6,
+  },
+  messageImage: {
+    width: 200,
+    height: 150,
+    borderRadius: 10,
+    backgroundColor: '#E0E0E0',
+  },
   imageNote: {
-    fontSize: 12,
+    fontSize: 10,
     fontStyle: 'italic',
-    color: '#90CAF9',
     marginTop: 4,
+  },
+  imageNoteOutgoing: {
+    color: '#BBDEFB',
+  },
+  imageNoteIncoming: {
+    color: colors.textGray,
   },
 
   metaRow: {
