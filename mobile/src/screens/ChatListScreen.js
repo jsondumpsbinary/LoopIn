@@ -2,30 +2,34 @@
 // Fetches conversations from GET /api/chats and renders them in a FlatList.
 // Navigates to ChatRoom when a conversation is tapped.
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   Text,
   FlatList,
   Pressable,
   StyleSheet,
+  AppState,
 } from 'react-native';
 import ChatItem from '../components/ChatItem';
 import LoadingIndicator from '../components/LoadingIndicator';
 import colors from '../styles/colors';
 import { fetchChats } from '../services/api';
-import { saveLastChat } from '../storage/storage';
+import { saveLastChat, getLastChat } from '../storage/storage';
 import { requestNotificationPermissions } from '../services/notifications';
 import { getSocket } from '../services/socket';
 
 export default function ChatListScreen({ navigation, route }) {
   const [chats, setChats] = useState([]);
+  const [lastChat, setLastChat] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
+  const appState = useRef(AppState.currentState);
 
   // Load conversations, request notification permission, and listen for updates
   useEffect(() => {
     loadChats();
+    loadLastOpenedChat();
     requestNotificationPermissions();
 
     const socket = getSocket();
@@ -41,15 +45,33 @@ export default function ChatListScreen({ navigation, route }) {
     // Refresh when user navigates back to ChatList
     const unsubscribeFocus = navigation.addListener('focus', () => {
       loadChats(false);
+      loadLastOpenedChat();
+    });
+
+    // Refresh conversation data when app returns from background
+    const appStateSub = AppState.addEventListener('change', (nextAppState) => {
+      if (
+        appState.current.match(/inactive|background/) &&
+        nextAppState === 'active'
+      ) {
+        loadChats(false);
+      }
+      appState.current = nextAppState;
     });
 
     return () => {
       unsubscribeFocus();
+      appStateSub.remove();
       if (socket) {
         socket.off('incomingMessageAlert', handleIncomingAlert);
       }
     };
   }, [navigation]);
+
+  async function loadLastOpenedChat() {
+    const saved = await getLastChat();
+    setLastChat(saved);
+  }
 
   async function loadChats(showSpinner = true) {
     if (showSpinner) {
@@ -117,6 +139,23 @@ export default function ChatListScreen({ navigation, route }) {
 
   return (
     <View style={styles.container}>
+      {/* Banner to resume the last-opened conversation persisted in AsyncStorage */}
+      {lastChat ? (
+        <Pressable
+          style={styles.lastChatBanner}
+          onPress={() =>
+            navigation.navigate('ChatRoom', {
+              chatId: lastChat.chatId,
+              userName: lastChat.userName,
+            })
+          }
+        >
+          <Text style={styles.lastChatLabel}>
+            Continue last chat: {lastChat.userName} →
+          </Text>
+        </Pressable>
+      ) : null}
+
       <FlatList
         data={chats}
         keyExtractor={(item) => item.id}
@@ -171,5 +210,17 @@ const styles = StyleSheet.create({
     color: colors.textGray,
     marginTop: 8,
     textAlign: 'center',
+  },
+  lastChatBanner: {
+    backgroundColor: '#E8EAF6',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  lastChatLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.primaryLight,
   },
 });
