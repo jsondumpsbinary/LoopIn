@@ -4,8 +4,8 @@
 // If a session exists, navigates directly to ChatList (skipping Login).
 
 import React, { useState, useEffect } from 'react';
-import { View, ActivityIndicator } from 'react-native';
-import { NavigationContainer } from '@react-navigation/native';
+import { View, Text, Pressable, ActivityIndicator } from 'react-native';
+import { NavigationContainer, createNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
 import LoginScreen from '../screens/LoginScreen';
@@ -16,6 +16,9 @@ import colors from '../styles/colors';
 import { getUserSession } from '../storage/storage';
 
 const Stack = createNativeStackNavigator();
+
+// Shared navigation ref so notification tap listeners can navigate from outside a screen
+export const navigationRef = createNavigationContainerRef();
 
 export default function AppNavigator() {
   // null = still checking, 'Login' or 'ChatList' = decided
@@ -53,7 +56,7 @@ export default function AppNavigator() {
   }
 
   return (
-    <NavigationContainer>
+    <NavigationContainer ref={navigationRef}>
       <Stack.Navigator
         initialRouteName={initialRoute}
         screenOptions={{
@@ -75,15 +78,12 @@ export default function AppNavigator() {
           options={({ navigation }) => ({
             title: 'LoopIn',
             headerRight: () => (
-              <View style={{ marginRight: 4 }}>
-                {/* Settings icon (text-based for simplicity) */}
-                <View
-                  style={{ padding: 4 }}
-                  onTouchEnd={() => navigation.navigate('Settings')}
-                >
-                  {/* Using a simple ⚙ symbol via Text inside View */}
-                </View>
-              </View>
+              <Pressable
+                onPress={() => navigation.navigate('Settings')}
+                style={{ paddingHorizontal: 8, paddingVertical: 4 }}
+              >
+                <Text style={{ fontSize: 18, color: colors.white }}>⚙️</Text>
+              </Pressable>
             ),
           })}
           initialParams={savedUser ? { user: savedUser } : undefined}
