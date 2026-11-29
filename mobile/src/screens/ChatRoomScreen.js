@@ -31,6 +31,7 @@ import colors from '../styles/colors';
 import { fetchMessages, sendMessage as sendMessageApi } from '../services/api';
 import { getDraft, saveDraft, clearDraft, getUserSession } from '../storage/storage';
 import { getSocket } from '../services/socket';
+import { setActiveChatId } from '../services/notifications';
 
 // The ID of the demo logged-in user (will come from session in Phase 8)
 const CURRENT_USER_ID = 'u1';
@@ -55,6 +56,7 @@ export default function ChatRoomScreen({ route, navigation }) {
 
   // Load user session, messages, and restore draft on screen mount
   useEffect(() => {
+    setActiveChatId(chatId);
     loadUser();
     loadMessages();
     restoreDraft();
@@ -81,6 +83,7 @@ export default function ChatRoomScreen({ route, navigation }) {
 
     // Cleanup when leaving the screen
     return () => {
+      setActiveChatId(null);
       saveDraft(chatId, inputTextRef.current);
 
       if (socket) {
